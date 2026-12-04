@@ -1,0 +1,804 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Lembur Malam - Papercut Lightbox 9:16</title>
+<style>
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    user-select: none;
+  }
+  body {
+    background-color: #090a0f;
+    color: #f1f5f9;
+    font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-height: 100vh;
+    overflow: hidden;
+  }
+
+  /* Container Utama 9:16 */
+  #stage-wrapper {
+    position: relative;
+    width: 100vw;
+    max-width: 420px;
+    aspect-ratio: 9 / 16;
+    background: #0d1117;
+    box-shadow: 0 20px 60px rgba(0, 0, 0, 0.9), 0 0 0 1px rgba(255, 255, 255, 0.08);
+    overflow: hidden;
+    border-radius: 12px;
+  }
+
+  body.clean-mode #stage-wrapper {
+    max-width: 100vw;
+    height: 100vh;
+    width: auto;
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  canvas {
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+
+  /* Overlay Subtitle Sinematik */
+  #subtitle-box {
+    position: absolute;
+    bottom: 13%;
+    left: 6%;
+    right: 6%;
+    text-align: center;
+    pointer-events: none;
+    z-index: 10;
+    transition: opacity 0.35s ease, transform 0.35s ease;
+  }
+
+  #subtitle-text {
+    display: inline-block;
+    background: rgba(10, 12, 18, 0.78);
+    backdrop-filter: blur(4px);
+    color: #f8fafc;
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 1.45;
+    padding: 10px 16px;
+    border-radius: 10px;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    text-shadow: 0 2px 6px rgba(0,0,0,0.9);
+    letter-spacing: 0.2px;
+  }
+
+  /* Panel Kontrol (Tersembunyi saat Clean Mode aktif) */
+  #controls-panel {
+    position: fixed;
+    bottom: 14px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 94%;
+    max-width: 420px;
+    background: rgba(18, 22, 31, 0.92);
+    backdrop-filter: blur(10px);
+    border: 1px solid rgba(255, 255, 255, 0.15);
+    border-radius: 14px;
+    padding: 10px 12px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+    justify-content: space-between;
+    z-index: 50;
+    transition: opacity 0.3s ease, transform 0.3s ease;
+  }
+
+  body.clean-mode #controls-panel {
+    opacity: 0;
+    pointer-events: none;
+    transform: translate(-50%, 30px);
+  }
+
+  .btn {
+    background: #1e293b;
+    color: #e2e8f0;
+    border: 1px solid rgba(255, 255, 255, 0.15);
+    padding: 8px 12px;
+    border-radius: 8px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    transition: all 0.2s;
+  }
+
+  .btn:hover { background: #334155; }
+  .btn:active { transform: scale(0.96); }
+
+  .btn-primary {
+    background: #2563eb;
+    border-color: #3b82f6;
+    color: #fff;
+  }
+  .btn-primary:hover { background: #1d4ed8; }
+
+  .btn-record {
+    background: #dc2626;
+    border-color: #ef4444;
+    color: #fff;
+  }
+  .btn-record:hover { background: #b91c1c; }
+
+  /* Tombol Keluar Clean Mode (Samar di pojok atas saat ditekan) */
+  #exit-clean-hint {
+    position: fixed;
+    top: 12px;
+    right: 12px;
+    background: rgba(0,0,0,0.45);
+    color: rgba(255,255,255,0.6);
+    font-size: 11px;
+    padding: 6px 10px;
+    border-radius: 20px;
+    z-index: 60;
+    display: none;
+    cursor: pointer;
+  }
+  body.clean-mode #exit-clean-hint {
+    display: block;
+    animation: fadeOutHint 3.5s forwards;
+  }
+
+  @keyframes fadeOutHint {
+    0% { opacity: 1; }
+    70% { opacity: 1; }
+    100% { opacity: 0; }
+  }
+
+  input[type="file"] { display: none; }
+</style>
+</head>
+<body>
+
+<div id="stage-wrapper">
+  <canvas id="scene" width="720" height="1280"></canvas>
+  <div id="subtitle-box">
+    <div id="subtitle-text">Tekan "Mulai" untuk memutar adegan...</div>
+  </div>
+</div>
+
+<div id="exit-clean-hint" onclick="toggleCleanMode()">Ketuk 2x layar untuk keluar Clean Mode</div>
+
+<div id="controls-panel">
+  <button id="btn-play" class="btn btn-primary" onclick="togglePlay()">▶ Mulai</button>
+  <button class="btn" onclick="resetScene()">↺ Ulang</button>
+  <label class="btn" title="Unggah Audio ElevenLabs (MP3/WAV)">
+    🎙️ Audio VO
+    <input type="file" id="audio-upload" accept="audio/*" onchange="loadAudioFile(event)">
+  </label>
+  <button class="btn btn-record" onclick="toggleCleanMode()">🎬 Clean Mode</button>
+</div>
+
+<audio id="vo-player"></audio>
+
+<script>
+const canvas = document.getElementById('scene');
+const ctx = canvas.getContext('2d');
+const W = 720;
+const H = 1280;
+
+const subtitleBox = document.getElementById('subtitle-box');
+const subtitleText = document.getElementById('subtitle-text');
+const btnPlay = document.getElementById('btn-play');
+const voPlayer = document.getElementById('vo-player');
+
+let isPlaying = false;
+let elapsed = 0; // dalam detik
+let lastFrameTime = 0;
+let totalDuration = 32; // default 32 detik (akan menyesuaikan durasi VO jika diunggah)
+let hasCustomAudio = false;
+
+// ==========================================
+// 1. WEB AUDIO API (SFX OTOMATIS)
+// ==========================================
+let audioCtx = null;
+let acHumNode = null;
+let lastKeystrokeTime = 0;
+let lastHeartbeatTime = 0;
+let phoneRang = false;
+let bassDropped = false;
+
+function initAudio() {
+  if (!audioCtx) {
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  }
+  if (audioCtx.state === 'suspended') {
+    audioCtx.resume();
+  }
+}
+
+function startAmbientAC() {
+  if (!audioCtx || acHumNode) return;
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  osc.type = 'sine';
+  osc.frequency.value = 58; // Dengung AC ruangan kantor malam
+  gain.gain.value = 0.03;
+  osc.connect(gain);
+  gain.connect(audioCtx.destination);
+  osc.start();
+  acHumNode = { osc, gain };
+}
+
+function stopAmbientAC() {
+  if (acHumNode) {
+    try { acHumNode.osc.stop(); } catch(e) {}
+    acHumNode = null;
+  }
+}
+
+function playKeystroke() {
+  if (!audioCtx) return;
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  osc.type = 'triangle';
+  osc.frequency.setValueAtTime(650 + Math.random() * 250, audioCtx.currentTime);
+  osc.frequency.exponentialRampToValueAtTime(120, audioCtx.currentTime + 0.035);
+  gain.gain.setValueAtTime(0.05, audioCtx.currentTime);
+  gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.035);
+  osc.connect(gain);
+  gain.connect(audioCtx.destination);
+  osc.start();
+  osc.stop(audioCtx.currentTime + 0.04);
+}
+
+function playPhoneRing() {
+  if (!audioCtx) return;
+  const now = audioCtx.currentTime;
+  for (let i = 0; i < 2; i++) {
+    const start = now + i * 0.45;
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(880, start);
+    osc.frequency.setValueAtTime(1120, start + 0.15);
+    gain.gain.setValueAtTime(0.06, start);
+    gain.gain.exponentialRampToValueAtTime(0.001, start + 0.35);
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    osc.start(start);
+    osc.stop(start + 0.36);
+  }
+}
+
+function playHeartbeat() {
+  if (!audioCtx) return;
+  const now = audioCtx.currentTime;
+  [0, 0.22].forEach((offset, idx) => {
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(idx === 0 ? 75 : 60, now + offset);
+    osc.frequency.exponentialRampToValueAtTime(30, now + offset + 0.18);
+    gain.gain.setValueAtTime(idx === 0 ? 0.18 : 0.12, now + offset);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.2);
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    osc.start(now + offset);
+    osc.stop(now + offset + 0.21);
+  });
+}
+
+function playBassDrop() {
+  if (!audioCtx) return;
+  const now = audioCtx.currentTime;
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  osc.type = 'sine';
+  osc.frequency.setValueAtTime(110, now);
+  osc.frequency.exponentialRampToValueAtTime(28, now + 1.4);
+  gain.gain.setValueAtTime(0.35, now);
+  gain.gain.exponentialRampToValueAtTime(0.001, now + 1.5);
+  osc.connect(gain);
+  gain.connect(audioCtx.destination);
+  osc.start(now);
+  osc.stop(now + 1.55);
+}
+
+// ==========================================
+// 2. SKENARIO & SUBTITLE (ANDI & PAK BUDI)
+// ==========================================
+const scriptCues = [
+  { start: 0.0, end: 5.5, text: "Jam 23.45 malam. Gedung kantor lantai 9 sudah kosong melompong." },
+  { start: 5.5, end: 11.5, text: "Andi masih lembur sendirian mengejar laporan audit besok pagi." },
+  { start: 11.5, end: 17.5, text: "Tiba-tiba telepon meja berdering. Di layar tertera: 'Pak Budi - Ruang 904'." },
+  { start: 17.5, end: 23.5, text: "'Ndi, tolong bawakan berkas merah ke ruangan Bapak sekarang ya...'" },
+  { start: 23.5, end: 32.0, text: "Andi membeku. Pak Budi sudah meninggal kecelakaan... tiga hari lalu." }
+];
+
+function getCurrentSubtitle(t) {
+  const ratio = t / totalDuration;
+  const normalizedT = ratio * 32.0;
+  for (let cue of scriptCues) {
+    if (normalizedT >= cue.start && normalizedT < cue.end) {
+      return cue.text;
+    }
+  }
+  return "";
+}
+
+// ==========================================
+// 3. HELPER PAPERCUT LIGHTBOX RENDERING
+// ==========================================
+function drawPaperLayer(drawFn, shadowBlur = 28, shadowOffsetY = 12, shadowColor = 'rgba(0,0,0,0.85)') {
+  ctx.save();
+  ctx.shadowColor = shadowColor;
+  ctx.shadowBlur = shadowBlur;
+  ctx.shadowOffsetX = 0;
+  ctx.shadowOffsetY = shadowOffsetY;
+  drawFn();
+  ctx.restore();
+}
+
+// ==========================================
+// 4. RENDER ADEGAN UTAMA (PAPERCUT 9:16)
+// ==========================================
+function renderScene(t) {
+  const normT = (t / totalDuration) * 32.0;
+  ctx.clearRect(0, 0, W, H);
+
+  // --- LAYER 1: LATAR BELAKANG CAHAYA BULAN & JENDELA KANTOR ---
+  const bgGrad = ctx.createRadialGradient(W * 0.5, H * 0.3, 40, W * 0.5, H * 0.5, 780);
+  if (normT > 23.5) {
+    // Suasana mencekam kemerahan/dingin saat plot twist
+    bgGrad.addColorStop(0, '#2a1218');
+    bgGrad.addColorStop(0.5, '#111521');
+    bgGrad.addColorStop(1, '#06080d');
+  } else {
+    bgGrad.addColorStop(0, '#24344d');
+    bgGrad.addColorStop(0.55, '#131b29');
+    bgGrad.addColorStop(1, '#070a10');
+  }
+  ctx.fillStyle = bgGrad;
+  ctx.fillRect(0, 0, W, H);
+
+  // Bulan purnama kertas di balik jendela
+  drawPaperLayer(() => {
+    ctx.fillStyle = normT > 23.5 ? '#fca5a5' : '#e2e8f0';
+    ctx.beginPath();
+    ctx.arc(540, 230, 58, 0, Math.PI * 2);
+    ctx.fill();
+  }, 35, 0, normT > 23.5 ? 'rgba(248,113,113,0.4)' : 'rgba(226,232,240,0.35)');
+
+  // Siluet Gedung Kota di Luar Jendela (Layer Kertas Jauh)
+  drawPaperLayer(() => {
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(90, 260, 110, 420);
+    ctx.fillRect(220, 210, 140, 470);
+    ctx.fillRect(460, 290, 160, 390);
+    // Jendela kecil gedung seberang
+    ctx.fillStyle = '#334155';
+    ctx.fillRect(250, 250, 16, 22);
+    ctx.fillRect(290, 310, 16, 22);
+    ctx.fillRect(500, 330, 16, 22);
+  }, 20, 8);
+
+  // --- LAYER 2: BINGKAI JENDELA KANTOR (PAPERCUT FRAME) ---
+  drawPaperLayer(() => {
+    ctx.fillStyle = '#182232';
+    // Tembok kiri & kanan jendela
+    ctx.fillRect(0, 0, 95, 760);
+    ctx.fillRect(625, 0, 95, 760);
+    ctx.fillRect(0, 0, W, 110);
+    // Teralis / kusen jendela
+    ctx.fillRect(352, 110, 16, 650);
+    ctx.fillRect(95, 420, 530, 16);
+  }, 30, 14);
+
+  // Jam Dinding Kantor (Menunjukkan 23:45)
+  drawPaperLayer(() => {
+    ctx.fillStyle = '#cbd5e1';
+    ctx.beginPath();
+    ctx.arc(170, 195, 42, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#0f172a';
+    ctx.beginPath();
+    ctx.arc(170, 195, 35, 0, Math.PI * 2);
+    ctx.fill();
+    // Jarum jam 23:45
+    ctx.strokeStyle = '#f8fafc';
+    ctx.lineWidth = 3.5;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(170, 195);
+    ctx.lineTo(155, 175); // Jarum jam
+    ctx.moveTo(170, 195);
+    ctx.lineTo(143, 195); // Jarum menit (angka 9)
+    ctx.stroke();
+  }, 15, 6);
+
+  // --- LAYER 3: SILUET BAYANGAN PAK BUDI (MUNCUL SAMAR DI KORIDOR KACA SAAT ADEGAN AKHIR) ---
+  if (normT >= 22.5) {
+    const ghostAlpha = Math.min(1, (normT - 22.5) / 2.5);
+    ctx.save();
+    ctx.globalAlpha = ghostAlpha * 0.85;
+    drawPaperLayer(() => {
+      ctx.fillStyle = '#090d16';
+      // Badan siluet Pak Budi berdiri kaku di balik kaca kiri
+      ctx.beginPath();
+      ctx.roundRect(135, 470, 82, 230, [35, 35, 0, 0]);
+      ctx.fill();
+      // Kepala
+      ctx.beginPath();
+      ctx.arc(176, 430, 30, 0, Math.PI * 2);
+      ctx.fill();
+      // Mata putih menyala samar
+      ctx.fillStyle = '#fecaca';
+      ctx.beginPath();
+      ctx.arc(168, 428, 3.2, 0, Math.PI * 2);
+      ctx.arc(185, 428, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+    }, 25, 0, 'rgba(239, 68, 68, 0.45)');
+    ctx.restore();
+  }
+
+  // --- LAYER 4: KARAKTER STICKMAN ANDI (PAPERCUT LAYERED) ---
+  const isTyping = normT < 12.0;
+  const isShocked = normT >= 23.5;
+  const breathe = Math.sin(t * 2.5) * 3;
+  const headTilt = isShocked ? -0.14 : (normT > 12.0 ? 0.12 : 0.05);
+
+  drawPaperLayer(() => {
+    ctx.save();
+    ctx.translate(275, 650 + breathe);
+
+    // Badan Andi (Kemeja kerja putih-abu kertas)
+    ctx.fillStyle = '#e2e8f0';
+    ctx.beginPath();
+    ctx.roundRect(-48, 0, 96, 175, [36, 36, 10, 10]);
+    ctx.fill();
+
+    // Dasi gelap
+    ctx.fillStyle = '#1e293b';
+    ctx.beginPath();
+    ctx.moveTo(0, 12);
+    ctx.lineTo(-9, 85);
+    ctx.lineTo(0, 102);
+    ctx.lineTo(9, 85);
+    ctx.closePath();
+    ctx.fill();
+
+    // Kepala Stickman Andi
+    ctx.save();
+    ctx.translate(0, -45);
+    ctx.rotate(headTilt);
+    ctx.fillStyle = '#f8fafc';
+    ctx.beginPath();
+    ctx.arc(0, 0, 44, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Ekspresi Mata (Menghadap ke kanan ke arah monitor/telepon)
+    ctx.fillStyle = '#0f172a';
+    if (isShocked) {
+      // Mata melotot kaget
+      ctx.beginPath();
+      ctx.arc(20, -4, 7.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(21, -4, 3, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      // Mata fokus menatap layar
+      ctx.beginPath();
+      ctx.arc(22, -3, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+    ctx.restore();
+  }, 24, 10);
+
+  // --- LAYER 5: MEJA KERJA & PERANGKAT (KEYBOARD JELAS + MONITOR + TELEPON JADUL) ---
+  const deskY = 795;
+
+  // Permukaan Meja Kerja (Layer Depan Tebal)
+  drawPaperLayer(() => {
+    ctx.fillStyle = '#1e293b';
+    ctx.fillRect(0, deskY, W, H - deskY);
+    // Garis tepi atas meja (highlight kertas)
+    ctx.fillStyle = '#334155';
+    ctx.fillRect(0, deskY, W, 14);
+  }, 32, -10);
+
+  // Pantulan Cahaya Monitor di Atas Meja & Keyboard
+  const screenGlow = ctx.createRadialGradient(475, deskY + 10, 10, 440, deskY + 10, 210);
+  screenGlow.addColorStop(0, isShocked ? 'rgba(248, 113, 113, 0.28)' : 'rgba(96, 165, 250, 0.28)');
+  screenGlow.addColorStop(1, 'rgba(96, 165, 250, 0)');
+  ctx.fillStyle = screenGlow;
+  ctx.fillRect(220, deskY - 40, 420, 120);
+
+  // KEYBOARD FISIK DI ATAS MEJA (PERBAIKAN AGAR TANGAN TIDAK MELAYANG!)
+  const kbX = 335;
+  const kbY = deskY - 12;
+  const kbW = 125;
+  const kbH = 14;
+
+  drawPaperLayer(() => {
+    // Bodi base keyboard
+    ctx.fillStyle = '#475569';
+    ctx.beginPath();
+    ctx.roundRect(kbX, kbY, kbW, kbH, 4);
+    ctx.fill();
+
+    // Tuts / tombol keyboard individual yang bisa tertekan saat Andi mengetik
+    const keyCount = 9;
+    const keyW = 10;
+    const gap = 3;
+    const activeKeyIdx = isTyping ? Math.floor((t * 14) % keyCount) : -1;
+
+    for (let i = 0; i < keyCount; i++) {
+      const kx = kbX + 6 + i * (keyW + gap);
+      const isPressed = (i === activeKeyIdx);
+      const ky = isPressed ? kbY - 2 : kbY - 5;
+
+      ctx.fillStyle = isPressed ? '#93c5fd' : '#cbd5e1';
+      ctx.beginPath();
+      ctx.roundRect(kx, ky, keyW, 5, 1.5);
+      ctx.fill();
+    }
+  }, 10, 4);
+
+  // LENGAN & TANGAN ANDI YANG MENYENTUH KEYBOARD SECARA PRESISI
+  drawPaperLayer(() => {
+    ctx.strokeStyle = '#e2e8f0';
+    ctx.lineWidth = 16;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    const shoulderX = 285;
+    const shoulderY = 695 + breathe;
+    const elbowX = 305;
+    const elbowY = 768;
+
+    let handX, handY;
+    if (isTyping) {
+      // Gerakan jari mengetik langsung di atas tuts keyboard (menyentuh kbY - 5)
+      const tapOffset = Math.sin(t * 28) * 3.5;
+      handX = kbX + 45 + Math.cos(t * 14) * 18;
+      handY = kbY - 5 + Math.max(0, tapOffset);
+    } else if (isShocked) {
+      // Tangan kaget sedikit terangkat di atas meja
+      handX = kbX + 20;
+      handY = kbY - 22;
+    } else {
+      // Tangan diam bertumpu di atas keyboard/meja
+      handX = kbX + 40;
+      handY = kbY - 5;
+    }
+
+    ctx.beginPath();
+    ctx.moveTo(shoulderX, shoulderY);
+    ctx.lineTo(elbowX, elbowY);
+    ctx.lineTo(handX, handY);
+    ctx.stroke();
+
+    // Telapak tangan menyentuh tombol
+    ctx.fillStyle = '#f8fafc';
+    ctx.beginPath();
+    ctx.arc(handX, handY, 9, 0, Math.PI * 2);
+    ctx.fill();
+  }, 14, 6);
+
+  // MONITOR KOMPUTER DI ATAS MEJA
+  drawPaperLayer(() => {
+    // Kaki & leher monitor
+    ctx.fillStyle = '#64748b';
+    ctx.fillRect(495, deskY - 45, 18, 45);
+    ctx.beginPath();
+    ctx.roundRect(470, deskY - 8, 68, 8, 3);
+    ctx.fill();
+
+    // Layar monitor miring menghadap Andi
+    ctx.save();
+    ctx.translate(495, deskY - 95);
+    ctx.rotate(-0.08);
+    ctx.fillStyle = '#0f172a';
+    ctx.beginPath();
+    ctx.roundRect(-16, -65, 28, 125, 6);
+    ctx.fill();
+
+    // Sisi layar menyala menghadap ke kiri (ke arah Andi)
+    ctx.fillStyle = isShocked ? '#f87171' : '#93c5fd';
+    ctx.fillRect(-16, -58, 7, 110);
+    ctx.restore();
+  }, 18, 8);
+
+  // TELEPON KANTOR JADUL (BERGETAR & BERDERING DI ADEGAN TENGAH)
+  const isRinging = (normT >= 11.5 && normT < 17.5);
+  const ringShakeX = isRinging ? Math.sin(t * 65) * 4 : 0;
+  const ringShakeY = isRinging ? Math.abs(Math.cos(t * 65)) * -4 : 0;
+
+  drawPaperLayer(() => {
+    ctx.save();
+    ctx.translate(585 + ringShakeX, deskY - 26 + ringShakeY);
+
+    // Bodi telepon kabel
+    ctx.fillStyle = isRinging ? '#ef4444' : '#94a3b8';
+    ctx.beginPath();
+    ctx.roundRect(-28, 0, 56, 26, [8, 8, 2, 2]);
+    ctx.fill();
+
+    // Gagang telepon
+    ctx.fillStyle = '#cbd5e1';
+    ctx.beginPath();
+    ctx.roundRect(-32, -10, 64, 11, 5);
+    ctx.fill();
+
+    // Gelombang suara dering telepon (tanpa teks angka durasi)
+    if (isRinging) {
+      ctx.strokeStyle = '#fca5a5';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(0, -14, 24, Math.PI * 1.15, Math.PI * 1.85);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(0, -14, 34, Math.PI * 1.2, Math.PI * 1.8);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }, 16, 6);
+
+  // --- LAYER 6: BINGKAI KERTAS VIGNETTE DI TEPI LAYAR (KEDALAMAN PAPERCUT LIGHTBOX) ---
+  drawPaperLayer(() => {
+    ctx.fillStyle = '#070a10';
+    // Bingkai atas & bawah tipis seperti kotak diorama kertas
+    ctx.fillRect(0, 0, W, 28);
+    ctx.fillRect(0, H - 28, W, 28);
+    ctx.fillRect(0, 0, 22, H);
+    ctx.fillRect(W - 22, 0, 22, H);
+  }, 35, 0, 'rgba(0,0,0,0.95)');
+}
+
+// ==========================================
+// 5. ANIMATION LOOP & SINKRONISASI AUDIO
+// ==========================================
+function loop(timestamp) {
+  if (!isPlaying) return;
+
+  if (!lastFrameTime) lastFrameTime = timestamp;
+  const dt = (timestamp - lastFrameTime) / 1000;
+  lastFrameTime = timestamp;
+
+  if (hasCustomAudio && !voPlayer.paused) {
+    elapsed = voPlayer.currentTime;
+  } else {
+    elapsed += dt;
+  }
+
+  const normT = (elapsed / totalDuration) * 32.0;
+
+  // Trigger SFX Otomatis sesuai adegan
+  if (normT < 12.0 && elapsed - lastKeystrokeTime > 0.14) {
+    playKeystroke();
+    lastKeystrokeTime = elapsed;
+  }
+  if (normT >= 11.5 && normT < 13.0 && !phoneRang) {
+    playPhoneRing();
+    phoneRang = true;
+  }
+  if (normT >= 17.5 && normT < 23.5 && elapsed - lastHeartbeatTime > 0.85) {
+    playHeartbeat();
+    lastHeartbeatTime = elapsed;
+  }
+  if (normT >= 23.5 && !bassDropped) {
+    playBassDrop();
+    bassDropped = true;
+  }
+
+  // Update Subtitle
+  const sub = getCurrentSubtitle(elapsed);
+  if (sub) {
+    subtitleText.textContent = sub;
+    subtitleBox.style.opacity = '1';
+  } else {
+    subtitleBox.style.opacity = '0';
+  }
+
+  renderScene(elapsed);
+
+  if (elapsed >= totalDuration) {
+    isPlaying = false;
+    btnPlay.textContent = '▶ Putar Lagi';
+    stopAmbientAC();
+    return;
+  }
+
+  requestAnimationFrame(loop);
+}
+
+function togglePlay() {
+  initAudio();
+  if (elapsed >= totalDuration) {
+    resetScene(false);
+  }
+
+  isPlaying = !isPlaying;
+  if (isPlaying) {
+    btnPlay.textContent = '⏸ Jeda';
+    lastFrameTime = 0;
+    startAmbientAC();
+    if (hasCustomAudio) {
+      voPlayer.play();
+    }
+    requestAnimationFrame(loop);
+  } else {
+    btnPlay.textContent = '▶ Lanjut';
+    stopAmbientAC();
+    if (hasCustomAudio) {
+      voPlayer.pause();
+    }
+  }
+}
+
+function resetScene(autoRender = true) {
+  isPlaying = false;
+  elapsed = 0;
+  lastFrameTime = 0;
+  phoneRang = false;
+  bassDropped = false;
+  stopAmbientAC();
+  if (hasCustomAudio) {
+    voPlayer.pause();
+    voPlayer.currentTime = 0;
+  }
+  btnPlay.textContent = '▶ Mulai';
+  subtitleText.textContent = scriptCues[0].text;
+  subtitleBox.style.opacity = '1';
+  if (autoRender) renderScene(0);
+}
+
+function loadAudioFile(event) {
+  const file = event.target.files[0];
+  if (!file) return;
+  const url = URL.createObjectURL(file);
+  voPlayer.src = url;
+  voPlayer.onloadedmetadata = () => {
+    if (voPlayer.duration && isFinite(voPlayer.duration)) {
+      totalDuration = voPlayer.duration;
+      hasCustomAudio = true;
+      resetScene();
+      alert(`Audio ElevenLabs berhasil dimuat (${totalDuration.toFixed(1)} detik). Animasi otomatis disesuaikan!`);
+    }
+  };
+}
+
+function toggleCleanMode() {
+  document.body.classList.toggle('clean-mode');
+}
+
+// Ketuk 2x layar untuk keluar dari Clean Mode
+let lastTap = 0;
+document.getElementById('stage-wrapper').addEventListener('touchend', (e) => {
+  const now = Date.now();
+  if (now - lastTap < 300 && document.body.classList.contains('clean-mode')) {
+    toggleCleanMode();
+  }
+  lastTap = now;
+});
+document.getElementById('stage-wrapper').addEventListener('dblclick', () => {
+  if (document.body.classList.contains('clean-mode')) {
+    toggleCleanMode();
+  }
+});
+
+// Render frame awal
+renderScene(0);
+</script>
+</body>
+</html>
